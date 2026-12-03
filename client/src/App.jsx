@@ -41,7 +41,7 @@ function StudentPage({ children }) {
 
 function RequireStudentAuth({ children }) {
   const token = localStorage.getItem("token");
-  let user = null;
+  let user;
   try {
     user = JSON.parse(localStorage.getItem("user") || "null");
   } catch {
@@ -63,7 +63,7 @@ function AdminLayout() {
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  let user = null;
+  let user;
   try {
     user = JSON.parse(localStorage.getItem("user") || "null");
   } catch {
@@ -184,11 +184,22 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Redirect root URL to Login first */}
+        <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
 
+        {/* Student Dashboard */}
+        <Route
+          path="/dashboard"
+          element={
+            <RequireStudentAuth>
+              <StudentPage><Home /></StudentPage>
+            </RequireStudentAuth>
+          }
+        />
+
         {/* Public + Student Routes */}
-        <Route path="/" element={<StudentPage><Home /></StudentPage>} />
         <Route path="/catalogue" element={<StudentPage><Catalogue /></StudentPage>} />
         <Route path="/subject/:id" element={<StudentPage><SubjectDetails /></StudentPage>} />
         <Route path="/cart" element={<StudentPage><Cart /></StudentPage>} />
@@ -262,7 +273,7 @@ function App() {
           <Route path="entitlements" element={<ManageEntitlements />} />
         </Route>
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </BrowserRouter>
   );

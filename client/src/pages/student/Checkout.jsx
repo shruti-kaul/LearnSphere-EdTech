@@ -222,7 +222,7 @@ export default function Checkout() {
   return (
     <div className="checkout-page animate-fade-in">
       <header className="checkout-header">
-        <Link to="/" className="checkout-logo">
+        <Link to="/dashboard" className="checkout-logo">
           LearnSphere
         </Link>
         <span>

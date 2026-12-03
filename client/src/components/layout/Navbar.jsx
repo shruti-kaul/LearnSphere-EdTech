@@ -50,7 +50,7 @@ export default function Navbar() {
   return (
     <header className="navbar">
       <div className="container nav-inner">
-        <Link to="/" className="brand">
+        <Link to="/dashboard" className="brand">
           <span className="brand-icon">
             <BookOpen size={22} />
           </span>
@@ -60,9 +60,9 @@ export default function Navbar() {
         </Link>
 
         <nav className={`nav-links ${mobileOpen ? "open" : ""}`}>
-          <Link to="/" onClick={() => setMobileOpen(false)}>Home</Link>
+          <Link to="/dashboard" onClick={() => setMobileOpen(false)}>Home</Link>
           <Link to="/catalogue" onClick={() => setMobileOpen(false)}>Catalogue</Link>
-          <a href="/#features" onClick={() => setMobileOpen(false)}>Why LearnSphere</a>
+          <a href="#features" onClick={() => setMobileOpen(false)}>Why LearnSphere</a>
           {user && user.role === "STUDENT" && (
             <Link to="/my-learning" onClick={() => setMobileOpen(false)}>My Learning</Link>
           )}
@@ -126,7 +126,7 @@ export default function Navbar() {
 
       {mobileOpen && (
         <div className="mobile-nav-dropdown">
-          <Link to="/" onClick={() => setMobileOpen(false)}>Home</Link>
+          <Link to="/dashboard" onClick={() => setMobileOpen(false)}>Home</Link>
           <Link to="/catalogue" onClick={() => setMobileOpen(false)}>Catalogue</Link>
           <Link to="/cart" onClick={() => setMobileOpen(false)}>My Cart ({cartItems.length})</Link>
           {user ? (

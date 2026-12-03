@@ -42,7 +42,7 @@ export default function Login() {
       if (data.user.role === "ADMIN") {
         navigate("/admin");
       } else {
-        navigate("/my-learning");
+        navigate("/dashboard");
       }
     } catch (err) {
       setError(err.message);

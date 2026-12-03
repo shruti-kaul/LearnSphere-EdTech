@@ -26,7 +26,7 @@ export default function StudentLayout({ children }) {
           >
             <Menu size={22} />
           </button>
-          <Link to="/" className="mobile-brand-link">
+          <Link to="/dashboard" className="mobile-brand-link">
             <span className="mobile-brand-dot">
               <BookOpen size={17} />
             </span>

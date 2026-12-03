@@ -18,7 +18,7 @@ import {
 import { useCart } from "../../context/CartContext";
 
 const menuItems = [
-  { label: "Dashboard", path: "/", icon: LayoutDashboard, end: true },
+  { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard, end: true },
   { label: "Browse Courses", path: "/catalogue", icon: BookOpen },
   { label: "My Learning", path: "/my-learning", icon: GraduationCap },
   { label: "My Cart", path: "/cart", icon: ShoppingCart, showBadge: true },

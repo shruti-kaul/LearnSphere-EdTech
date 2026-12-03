@@ -221,7 +221,7 @@ export default function Catalogue() {
         {toast && <div className="inline-toast">{toast}</div>}
 
         <div className="catalogue-breadcrumb">
-          <Link to="/">Home</Link>
+          <Link to="/dashboard">Home</Link>
           <ChevronRight size={15} />
           <span>Catalogue</span>
           {selectedBoard && (

@@ -63,7 +63,7 @@ export default function Signup() {
       localStorage.setItem("user", JSON.stringify(data.user));
       window.dispatchEvent(new Event("auth-change"));
 
-      navigate("/catalogue");
+      navigate("/dashboard");
     } catch (err) {
       setError(err.message);
     } finally {
