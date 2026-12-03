@@ -1,0 +1,401 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+//  ENUMS
+// ==========================================
+
+/// User roles – every new user is a STUDENT by default
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+/// What kind of content a Pass unlocks
+enum PassType {
+  CHAPTER // Access to a single chapter
+  SUBJECT // Access to every chapter in a subject
+  MONTHLY // Full class (or platform) access for ~30 days
+  ANNUAL  // Full class (or platform) access for ~365 days
+}
+
+/// Lifecycle of an Order
+enum OrderStatus {
+  PENDING   // Order created, awaiting payment
+  CONFIRMED // Payment received
+  CANCELLED // User or admin cancelled
+  REFUNDED  // Money returned
+}
+
+/// Lifecycle of a Payment
+enum PaymentStatus {
+  PENDING  // Waiting for Razorpay callback
+  SUCCESS  // Payment confirmed
+  FAILED   // Payment failed or timed out
+  REFUNDED // Refund processed
+}
+
+/// Coupon discount calculation type
+enum CouponType {
+  PERCENTAGE
+  FLAT
+}
+
+// ==========================================
+//  USERS
+// ==========================================
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(STUDENT)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  orders        Order[]
+  entitlements  Entitlement[]
+  auditLogs     AuditLog[]
+  studyProgress StudyProgress[]
+
+  @@index([role])
+}
+
+// ==========================================
+//  CONTENT HIERARCHY: Board -> Class -> Subject -> Chapter -> StudyMaterial
+// ==========================================
+
+model Board {
+  id          Int          @id @default(autoincrement())
+  name        String       @unique // e.g. "CBSE", "ICSE", "MP Board"
+  description String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  classes     ClassLevel[]
+}
+
+model ClassLevel {
+  id          Int           @id @default(autoincrement())
+  name        String        // e.g. "Class 9", "Class 10", "Class 11", "Class 12"
+  boardId     Int
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  board        Board         @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  subjects     Subject[]
+  passes       Pass[]        // Full class passes (MONTHLY / ANNUAL)
+  entitlements Entitlement[]
+
+  @@unique([boardId, name])
+  @@index([boardId])
+}
+
+model Subject {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  category    String   @default("Science")
+  imageUrl    String?
+  classId     Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  classLevel   ClassLevel?   @relation(fields: [classId], references: [id], onDelete: Cascade)
+  chapters     Chapter[]
+  passes       Pass[]        // Subject-level passes
+  entitlements Entitlement[]
+
+  @@unique([classId, name])
+  @@index([classId])
+}
+
+model Chapter {
+  id           Int      @id @default(autoincrement())
+  name         String
+  subjectId    Int
+  isFreeSample Boolean  @default(false)
+  orderIndex   Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  subject        Subject         @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  studyMaterials StudyMaterial[]
+  passes         Pass[]          // Chapter-level passes
+  entitlements   Entitlement[]
+
+  @@unique([subjectId, name])
+  @@index([subjectId])
+}
+
+model StudyMaterial {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String?
+  pdfUrl      String
+  filePath    String?  // Local uploaded PDF path (served only via authorized endpoint)
+  fileName    String?
+  chapterId   Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  chapter    Chapter         @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  progresses StudyProgress[]
+
+  @@index([chapterId])
+}
+
+// ==========================================
+//  PASSES (purchasable access)
+// ==========================================
+
+model Pass {
+  id           Int      @id @default(autoincrement())
+  name         String   // e.g. "Algebra Chapter Pass"
+  type         PassType
+  price        Decimal  @db.Decimal(10, 2) // Base price before 18% GST
+  validityDays Int      // How many days the pass lasts
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Optional FKs depending on PassType
+  classId   Int? // Used for MONTHLY / ANNUAL full-class passes
+  subjectId Int? // Used for SUBJECT passes
+  chapterId Int? // Used for CHAPTER passes
+
+  // Relations
+  classLevel ClassLevel? @relation(fields: [classId], references: [id], onDelete: SetNull)
+  subject    Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter    Chapter?    @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  orderItems OrderItem[]
+
+  @@index([type])
+  @@index([classId])
+  @@index([subjectId])
+  @@index([chapterId])
+}
+
+// ==========================================
+//  ORDERS & PAYMENTS
+// ==========================================
+
+model Order {
+  id            Int         @id @default(autoincrement())
+  userId        Int
+  totalAmount   Decimal     @db.Decimal(10, 2) // Gross sum of selected passes
+  upgradeCredit Decimal     @default(0) @db.Decimal(10, 2) // Credit for already-owned chapters on subject upgrade
+  discount      Decimal     @default(0) @db.Decimal(10, 2) // Coupon discount
+  taxAmount     Decimal     @default(0) @db.Decimal(10, 2) // 18% GST on taxable amount
+  finalAmount   Decimal     @db.Decimal(10, 2) // Final payable amount (incl. GST)
+  status        OrderStatus @default(PENDING)
+  couponId      Int?
+  invoiceNumber String?     @unique
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  // Relations
+  user    User        @relation(fields: [userId], references: [id])
+  coupon  Coupon?     @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  items   OrderItem[]
+  payment Payment?
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id      Int     @id @default(autoincrement())
+  orderId Int
+  passId  Int
+  price   Decimal @db.Decimal(10, 2) // Snapshot of the pass price at purchase time
+
+  // Relations
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  pass  Pass  @relation(fields: [passId], references: [id])
+
+  @@unique([orderId, passId])
+  @@index([orderId])
+  @@index([passId])
+}
+
+model Payment {
+  id                Int           @id @default(autoincrement())
+  orderId           Int           @unique // Exactly one payment record per order
+  razorpayOrderId   String?       @unique
+  razorpayPaymentId String?       @unique
+  razorpaySignature String?
+  amount            Decimal       @db.Decimal(10, 2)
+  status            PaymentStatus @default(PENDING)
+  failureReason     String?
+  attempts          Int           @default(1)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  // Relations
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([status])
+}
+
+// ==========================================
+//  COUPONS
+// ==========================================
+
+model Coupon {
+  id             Int        @id @default(autoincrement())
+  code           String     @unique // e.g. "LEARN10", "FLAT50"
+  discountType   CouponType @default(PERCENTAGE)
+  discountValue  Decimal    @default(0) @db.Decimal(10, 2) // Percentage (0-100) or Flat INR amount
+  maxDiscount    Decimal?   @db.Decimal(10, 2) // Optional cap in INR for percentage coupons
+  minOrderAmount Decimal?   @db.Decimal(10, 2) // Optional minimum subtotal required
+  validFrom      DateTime
+  validUntil     DateTime
+  isActive       Boolean    @default(true)
+  usageLimit     Int?       // null = unlimited uses
+  usedCount      Int        @default(0)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  // Relations
+  orders Order[]
+
+  @@index([code])
+  @@index([validUntil])
+}
+
+// ==========================================
+//  ENTITLEMENTS (what a user can access)
+// ==========================================
+
+model Entitlement {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  classId      Int?     // Set for MONTHLY/ANNUAL full-class access (null + null + null = global)
+  subjectId    Int?     // Set for subject-level access
+  chapterId    Int?     // Set for chapter-level access
+  startDate    DateTime @default(now())
+  endDate      DateTime // When this entitlement expires
+  isActive     Boolean  @default(true)
+  source       String   @default("PURCHASE") // "PURCHASE" | "MANUAL_GRANT"
+  grantReason  String?
+  revokeReason String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  user       User        @relation(fields: [userId], references: [id])
+  classLevel ClassLevel? @relation(fields: [classId], references: [id], onDelete: SetNull)
+  subject    Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter    Chapter?    @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, classId, subjectId, chapterId])
+  @@index([userId, isActive, endDate])
+  @@index([endDate])
+}
+
+// ==========================================
+//  WEBHOOK EVENTS (idempotent webhook processing)
+// ==========================================
+
+model WebhookEvent {
+  id        Int      @id @default(autoincrement())
+  eventId   String   @unique
+  eventType String
+  payload   Json?
+  createdAt DateTime @default(now())
+}
+
+// ==========================================
+//  AUDIT LOGS (manual grants/revokes & payment lifecycle)
+// ==========================================
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    Int?
+  action     String   // e.g. "ENTITLEMENT_GRANT", "ENTITLEMENT_REVOKE", "PAYMENT_VERIFIED"
+  targetType String   // e.g. "Entitlement", "Payment", "Order", "WebhookEvent"
+  targetId   Int?
+  reason     String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+}
+
+// ==========================================
+//  STUDY PROGRESS (student material completion)
+// ==========================================
+
+model StudyProgress {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  materialId  Int
+  completed   Boolean  @default(true)
+  completedAt DateTime @default(now())
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material StudyMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, materialId])
+  @@index([userId])
+}
+
+
+// ==========================================
+//  AUDIT LOGS (manual grants/revokes & payment lifecycle)
+// ==========================================
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    Int?
+  action     String   // e.g. "ENTITLEMENT_GRANT", "ENTITLEMENT_REVOKE", "PAYMENT_VERIFIED"
+  targetType String   // e.g. "Entitlement", "Payment", "Order", "WebhookEvent"
+  targetId   Int?
+  reason     String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+}
+
+// ==========================================
+//  STUDY PROGRESS (student material completion)
+// ==========================================
+
+model StudyProgress {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  materialId  Int
+  completed   Boolean  @default(true)
+  completedAt DateTime @default(now())
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material StudyMaterial @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, materialId])
+  @@index([userId])
+}
