@@ -20,13 +20,41 @@ import learningRoutes from "./routes/learning.js";
 const app = express();
 
 // ---- Middleware ----
-// Allow requests from the Vite dev server (default port 5173)
-app.use(
-  cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
-    credentials: true,
-  })
+// Allow requests from both local Vite dev server and production frontend
+const allowedOrigins = Array.from(
+  new Set(
+    [
+      "http://localhost:5173",
+      "https://learnsphere-frontend-varg.onrender.com",
+      ...(process.env.CLIENT_URL ? process.env.CLIENT_URL.split(",") : []),
+    ]
+      .map((origin) => origin.trim().replace(/\/+$/, ""))
+      .filter(Boolean)
+  )
 );
+
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    // Allow non-browser / same-origin requests (e.g. webhooks, curl, health checks)
+    if (!origin) {
+      callback(null, true);
+      return;
+    }
+
+    const normalizedOrigin = origin.replace(/\/+$/, "");
+    if (allowedOrigins.includes(normalizedOrigin)) {
+      callback(null, true);
+    } else {
+      callback(new Error(`CORS blocked for origin: ${origin}`));
+    }
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "x-razorpay-signature", "x-razorpay-event-id"],
+};
+
+app.use(cors(corsOptions));
+app.options("/{*splat}", cors(corsOptions));
 
 // Parse incoming JSON request bodies
 app.use(express.json({
