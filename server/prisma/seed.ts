@@ -63,7 +63,7 @@ async function main() {
 
   const admin = await prisma.user.upsert({
     where: { email: "admin@edtech.com" },
-    update: { password: adminHash, role: "ADMIN" },
+    update: {}, // Preserve an existing admin account and its password.
     create: {
       name: "LearnSphere Admin",
       email: "admin@edtech.com",
@@ -74,7 +74,7 @@ async function main() {
 
   const student = await prisma.user.upsert({
     where: { email: "student@edtech.com" },
-    update: { password: studentHash, role: "STUDENT" },
+    update: {}, // Preserve an existing student account and its password.
     create: {
       name: "Aarav Sharma",
       email: "student@edtech.com",
